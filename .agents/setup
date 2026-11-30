@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.local/bin:$PATH"
+
+echo 'Checking Node and pnpm versions'
+node_major=$(<.nvmrc)
+if [[ $(node -p 'process.versions.node.split(".")[0]') != "$node_major" ]]; then
+  time npm install --global --prefix "$HOME/.local" "node@$node_major"
+fi
+package_manager=$(node -p 'require("./package.json").packageManager')
+if [[ $(pnpm --version) != "${package_manager#pnpm@}" ]]; then
+  time npm install --global --prefix "$HOME/.local" "$package_manager"
+fi
+
+echo 'Installing locked dependencies'
+time CI=true pnpm install --frozen-lockfile --prefer-offline
+
+echo 'Installing headless Chromium for the smoke tests'
+time pnpm exec playwright install --only-shell chromium

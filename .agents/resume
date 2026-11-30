@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# The game runs entirely in the browser. Nothing needs reconnecting on wake.
