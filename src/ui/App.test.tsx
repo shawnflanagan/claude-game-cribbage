@@ -65,32 +65,36 @@ describe('App', () => {
 
   it('pegs a Round out and counts the Show out to a Continue', async () => {
     render(<App seed={1} pace={0} storage={null} />);
-    const send = await screen.findByRole('button', { name: 'Send to crib' });
-    await waitFor(() => {
-      expect(
-        screen.getByText('Choose your Discard for the Crib.'),
-      ).toBeDefined();
-    });
+    const status = screen.getByRole('status');
+    const waitForStatus = (text: string) =>
+      waitFor(
+        () => {
+          expect(status.textContent).toBe(text);
+        },
+        {
+          container: status,
+        },
+      );
+    await waitForStatus('Choose your Discard for the Crib.');
     const you = screen.getByRole('region', { name: 'You' });
     const [a, b] = cardButtons(you);
     if (!a || !b) throw new Error('short hand');
     fireEvent.click(a);
     fireEvent.click(b);
-    fireEvent.click(send);
-    // Play whatever is legal until the Show has been counted out.
-    await waitFor(
-      () => {
-        const legal = within(you)
-          .queryAllByRole('button', { name: / of / })
-          .find((c) => !(c as HTMLButtonElement).disabled);
-        if (legal !== undefined) fireEvent.click(legal);
-        expect(screen.getByRole('button', { name: 'Continue' })).toBeDefined();
-      },
-      { timeout: 4000, interval: 20 },
-    );
-    expect(screen.getByRole('status').textContent).toMatch(
-      /counts? the Hand for/,
-    );
+    fireEvent.click(within(you).getByRole('button', { name: 'Send to crib' }));
+    for (let play = 0; play < 4; play++) {
+      await waitForStatus('Your play.');
+      const legal = cardButtons(you).find(
+        (card) => !card.hasAttribute('disabled'),
+      );
+      if (!legal) throw new Error('no legal Pegging card');
+      fireEvent.click(legal);
+    }
+    const table = within(screen.getByRole('main'));
+    expect(
+      await table.findByRole('button', { name: 'Continue' }),
+    ).toBeDefined();
+    expect(status.textContent).toMatch(/counts? the Hand for/);
     expect(document.querySelector('.phrase')?.textContent).not.toBe('');
   });
 
