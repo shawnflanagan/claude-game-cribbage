@@ -7,7 +7,9 @@ import tseslint from 'typescript-eslint';
 // Architectural layers, as fixed by ADR 0001:
 //   engine   -> may depend only on engine
 //   opponent -> may depend on engine
-//   ui       -> may depend on engine and opponent
+//   shared   -> may depend on engine
+//   server   -> may depend on engine and shared
+//   ui       -> may depend on engine, shared and opponent
 // engine and opponent are pure and may never import React.
 export default tseslint.config(
   { ignores: ['dist', 'node_modules', '.claude'] },
@@ -85,6 +87,8 @@ export default tseslint.config(
       'boundaries/elements': [
         { type: 'engine', pattern: 'src/engine/**' },
         { type: 'opponent', pattern: 'src/opponent/**' },
+        { type: 'server', pattern: 'src/server/**' },
+        { type: 'shared', pattern: 'src/shared/**' },
         { type: 'ui', pattern: 'src/ui/**' },
       ],
       // The Vite entry point sits beside the layers, not inside one.
@@ -124,13 +128,29 @@ export default tseslint.config(
               },
             },
             {
+              from: { element: { type: 'shared' } },
+              allow: {
+                to: { element: { types: { anyOf: ['shared', 'engine'] } } },
+              },
+            },
+            {
+              from: { element: { type: 'server' } },
+              allow: {
+                to: {
+                  element: { types: { anyOf: ['server', 'shared', 'engine'] } },
+                },
+              },
+            },
+            {
               from: [
                 { element: { type: 'ui' } },
                 { file: { categories: 'entry' } },
               ],
               allow: {
                 to: {
-                  element: { types: { anyOf: ['ui', 'engine', 'opponent'] } },
+                  element: {
+                    types: { anyOf: ['ui', 'engine', 'opponent', 'shared'] },
+                  },
                 },
               },
             },

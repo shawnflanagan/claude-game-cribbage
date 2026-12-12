@@ -19,12 +19,20 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    { name: 'phone', use: { ...devices['Pixel 7'] } },
+    {
+      name: 'phone',
+      testIgnore: '**/online.spec.ts',
+      use: { ...devices['Pixel 7'] },
+    },
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
-    { name: 'dark', use: { ...devices['Pixel 7'], colorScheme: 'dark' } },
+    {
+      name: 'dark',
+      testIgnore: '**/online.spec.ts',
+      use: { ...devices['Pixel 7'], colorScheme: 'dark' },
+    },
   ],
   webServer: {
-    command: `pnpm build && pnpm exec vite preview --port ${String(PORT)} --strictPort`,
+    command: 'pnpm preview:online',
     url: `http://localhost:${String(PORT)}`,
     reuseExistingServer: !CI,
     timeout: 180_000,

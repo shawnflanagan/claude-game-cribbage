@@ -99,6 +99,8 @@ type Step = { state: GameState; events: readonly GameEvent[] };
 export type NewGameOptions = {
   /** Starting scores, for tests and handicap games. Defaults to 0 each. */
   readonly scores?: PerSeat<number>;
+  /** Optional server-only randomness for games with two human players. */
+  readonly draws?: readonly number[];
 };
 
 /**
@@ -121,7 +123,9 @@ export function replay(
 
 /** Cuts for deal, deals the first Round, and waits for Discards. */
 export function newGame(seed: number, options: NewGameOptions = {}): Step {
-  let rng = createRng(seed);
+  let rng: Rng = options.draws
+    ? { state: 0, draws: options.draws }
+    : createRng(seed);
   const events: GameEvent[] = [];
   let dealer: Seat | null = null;
   // Cut for deal: each Seat draws from a shuffled deck and the lower card

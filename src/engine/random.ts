@@ -5,6 +5,8 @@
  */
 export type Rng = {
   readonly state: number;
+  /** Online games replay independent server draws, with state as the offset. */
+  readonly draws?: readonly number[];
 };
 
 /** The result of consuming randomness: what came out, and the state after. */
@@ -19,6 +21,11 @@ export function createRng(seed: number): Rng {
 
 // mulberry32: small, fast, and good enough to shuffle cards.
 function nextUint32(rng: Rng): Draw<number> {
+  if (rng.draws) {
+    const value = rng.draws[rng.state];
+    if (value === undefined) throw new Error('Random stream exhausted');
+    return { value, rng: { state: rng.state + 1, draws: rng.draws } };
+  }
   const state = (rng.state + 0x6d2b79f5) | 0;
   let t = state;
   t = Math.imul(t ^ (t >>> 15), t | 1);

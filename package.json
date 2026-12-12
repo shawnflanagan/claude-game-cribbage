@@ -8,7 +8,9 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/serve.mjs --dev",
+    "build:online": "pnpm build && node scripts/online.mjs",
+    "preview:online": "pnpm build:online && node scripts/serve.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "offline": "pnpm build && node scripts/offline.mjs",
