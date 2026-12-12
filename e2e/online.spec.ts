@@ -133,6 +133,15 @@ test('requires a deliberate join, rejects a third player and reconnects after a 
     await guest.context().setOffline(true);
     await discard(guest);
     await expect(guest.locator('.connection')).toHaveText('Reconnecting…');
+    for (const viewport of [
+      { width: 320, height: 568 },
+      { width: 844, height: 390 },
+    ]) {
+      await guest.setViewportSize(viewport);
+      const notice = await guest.locator('.connection').boundingBox();
+      const board = await guest.locator('.board').boundingBox();
+      expect(notice && board && notice.y + notice.height <= board.y).toBe(true);
+    }
     await guest.context().setOffline(false);
     await expect(guest.locator('.connection')).toHaveCount(0);
     await expect(page.locator('.seat-computer .card')).toHaveCount(4);

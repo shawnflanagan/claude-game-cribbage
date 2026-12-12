@@ -281,10 +281,22 @@ export function App({
       <div className="wrap arena">
         <div className="scores" aria-label="Scores">
           {player(human)}
-          <div className="round">
-            Round {model.round || 1} <i />
-            <span>First to 121</span>
-          </div>
+          {remote && !remote.ended && (online.room?.failures || remote.away) ? (
+            <button
+              className="connection"
+              title="Table options"
+              onClick={openOnline}
+            >
+              <span role="status">
+                {online.room?.failures ? 'Reconnecting…' : 'Opponent away'}
+              </span>
+            </button>
+          ) : (
+            <div className="round">
+              Round {model.round || 1} <i />
+              <span>First to 121</span>
+            </div>
+          )}
           {player(otherSeat(human))}
         </div>
         <Board
@@ -293,13 +305,6 @@ export function App({
           previous={model.previousScores}
           human={human}
         />
-        {remote && (online.room?.failures || remote.away) ? (
-          <button className="connection" onClick={openOnline}>
-            {online.room?.failures
-              ? 'Reconnecting…'
-              : 'Opponent away · Table options'}
-          </button>
-        ) : null}
         <Table
           key={remote ? 'online' : 'computer'}
           online={remote}

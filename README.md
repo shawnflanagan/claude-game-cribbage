@@ -15,6 +15,8 @@ Choose **Online** for a game against another person. No account or name is requi
 - Each player sees their own cards and can review the show at their own pace. The server deals, checks every move and scores the game. You can request a rematch when the game ends.
 - Reload the same site in the same browser to reconnect. **Table → Leave table** ends the match for both players. Tables expire after 24 hours without a game action. Your solo record stays separate.
 
+![The public and private game options](docs/screenshots/desktop-online.png)
+
 ## At the table
 
 - Choose two cards, then press **Send to crib**. The dealer scores the crib. Tap a selected card again to change your mind.

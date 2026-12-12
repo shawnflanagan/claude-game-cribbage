@@ -167,10 +167,13 @@ function useConnection(storage: Storage | null) {
     const visible = () => {
       if (!document.hidden)
         setRoom((current) =>
-          current && !current.pending && !finished(current)
+          current &&
+          (!current.pending || current.failures > 0) &&
+          !finished(current)
             ? {
                 ...current,
-                pending: {
+                failures: 0,
+                pending: current.pending ?? {
                   type: 'sync',
                   revision: current.match?.revision ?? -1,
                 },
