@@ -288,7 +288,10 @@ describe('session: back pegs', () => {
     const upTo = session.events.indexOf(second) + 1;
     const model = present({ ...session, revealed: upTo });
     expect(model.scores).toEqual(second.scores);
-    expect(model.previousScores).toEqual(first.scores);
+    expect(model.previousScores[second.seat]).toEqual(
+      first.scores[second.seat],
+    );
+    expect(model.previousScores[second.seat === 0 ? 1 : 0]).toBe(0);
   });
 
   it('starts both scores and previous scores at zero', () => {
@@ -507,5 +510,21 @@ describe('session: pacing inside and around Events', () => {
       ]),
     };
     expect(revealAll(staged([show], 0)).counted).toBe(1);
+  });
+});
+
+describe('table scores', () => {
+  it('preserves handicap scores and moves only the scoring seat’s back peg', () => {
+    const session = startSession(7, 0, { scores: [91, 90] });
+    expect(present(revealAll(session)).scores).toEqual([91, 90]);
+    const next = revealAll({
+      ...session,
+      events: [
+        ...session.events,
+        { type: 'scored', seat: 0, points: 2, scores: [93, 90] },
+        { type: 'scored', seat: 1, points: 3, scores: [93, 93] },
+      ],
+    });
+    expect(present(next).previousScores).toEqual([91, 90]);
   });
 });

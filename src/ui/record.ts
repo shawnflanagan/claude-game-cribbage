@@ -33,11 +33,7 @@ export const EMPTY_RECORD: GameRecord = {
   lastGame: null,
 };
 
-/**
- * Identifies one finished Game: its seed and how many Actions it took. Two
- * Games with the same seed are the same deals, so only identical play
- * (the same Actions, hence the same winner) would be counted once.
- */
+/** Legacy key for saves created before each game had its own ID. */
 export function gameKey(seed: number, actions: number): string {
   return `${String(seed)}:${String(actions)}`;
 }
@@ -120,9 +116,13 @@ export function clearRecord(storage: Storage): void {
 function isStanding(value: unknown): value is Standing {
   return (
     isObject(value) &&
-    Number.isInteger(value.wins) &&
-    Number.isInteger(value.skunks) &&
-    Number.isInteger(value.doubleSkunks)
+    typeof value.wins === 'number' &&
+    typeof value.skunks === 'number' &&
+    typeof value.doubleSkunks === 'number' &&
+    [value.wins, value.skunks, value.doubleSkunks].every(
+      (n) => Number.isSafeInteger(n) && n >= 0,
+    ) &&
+    value.skunks + value.doubleSkunks <= value.wins
   );
 }
 

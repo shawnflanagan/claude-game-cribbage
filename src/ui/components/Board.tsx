@@ -8,9 +8,9 @@ import {
   type Track,
 } from '../board';
 
-const HOLE_RADIUS = 2.6;
+const HOLE_RADIUS = 2.95;
 const GAME_HOLE_RADIUS = 4;
-const PEG_RADIUS = 4;
+const PEG_RADIUS = 4.9;
 
 // The two Folds: one Turn on a wide screen, three on a phone. CSS shows one.
 const WIDE = boardGeometry({ holesPerLeg: 60, numeralStep: 10 });
@@ -24,7 +24,7 @@ const SKUNK_TEXT: Record<SkunkLine['kind'], { name: string; letter: string }> =
 
 type Props = {
   scores: PerSeat<number>;
-  /** The scores before the latest Tally, where the back Pegs sit. */
+  /** Each player’s score before their own latest tally, where the back Pegs sit. */
   previous: PerSeat<number>;
   human: Seat;
 };

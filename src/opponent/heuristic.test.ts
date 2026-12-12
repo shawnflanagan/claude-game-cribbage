@@ -136,6 +136,12 @@ describe('heuristic Discard', () => {
 });
 
 describe('heuristic Pegging', () => {
+  it('takes a winning run of three over fifteen for two', () => {
+    const view = peggingView('4H TS', '2D 3S');
+    expect(choosePlay({ ...view, scores: [119, 118] })).toEqual(
+      parseCard('4H'),
+    );
+  });
   it('makes Thirty-One when it can', () => {
     // Count 26: the 5 makes 31. (Making 31 is always the highest legal card.)
     const view = peggingView('5H 4S 2D 9C', 'TH 8S 8D');

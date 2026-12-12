@@ -1,6 +1,21 @@
-import { useEffect, useState } from 'react';
-import { otherSeat, type PerSeat } from '../engine';
-import { heuristicOpponent } from '../opponent';
+import { summarize } from './summary';
+import { suggest } from './hint';
+import { useEffect, useState, useRef } from 'react';
+import { viewFor, otherSeat, type PerSeat } from '../engine';
+import mark from './art/mark.svg';
+import { Guide } from './components/Guide';
+import { unlock, playSound } from './sound';
+import { readItem, writeItem, isObject } from './storage';
+import {
+  BookOpen,
+  History,
+  Volume2,
+  VolumeX,
+  Settings,
+  Plus,
+  X,
+} from 'lucide-react';
+import { heuristicOpponent, randomOpponent } from '../opponent';
 import { Board } from './components/Board';
 import { Log } from './components/Log';
 import { Table } from './components/Table';
@@ -31,32 +46,66 @@ export function App({
   seed,
   startingScores,
   pace = 1,
-  confirmNewGame = () =>
-    window.confirm('Abandon this game and start a new one?'),
+  confirmNewGame,
   confirmResetRecord = () => window.confirm('Reset the record to nothing?'),
   storage = browserStorage(),
 }: Props) {
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [prefs, setPrefs] = useState(() => readPrefs(storage));
+  useEffect(() => {
+    if (storage) writeItem(storage, 'cribbage.preferences', prefs);
+  }, [storage, prefs]);
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    if (panel) {
+      if (!el.open) el.showModal();
+    } else if (el.open) el.close();
+  }, [panel]);
   const [firstSeed] = useState(() => seed ?? freshSeed());
   const game = useGame(
     firstSeed,
-    heuristicOpponent,
-    pace,
+    prefs.casual ? randomOpponent : heuristicOpponent,
+    pace * prefs.speed,
     storage,
     startingScores === undefined ? {} : { scores: startingScores },
+    panel !== null,
   );
   const { session } = game;
   const human = session.human;
   const model = present(session);
-  const startNew = () => {
-    if (model.stage === 'over' || confirmNewGame()) game.newGame(freshSeed());
+  const deal = () => {
+    setPanel(null);
+    game.newGame(freshSeed());
   };
-
+  const startNew = () => {
+    if (model.stage === 'over') deal();
+    else if (confirmNewGame === undefined) setPanel('New game');
+    else if (confirmNewGame()) deal();
+  };
+  const previous = useRef(session.revealed);
+  useEffect(() => {
+    const moved = session.revealed > previous.current;
+    previous.current = session.revealed;
+    if (!prefs.sound || !moved) return;
+    const event = session.events[session.revealed - 1];
+    if (event?.type === 'scored') playSound('score');
+    else if (event?.type === 'game-won') playSound('win');
+    else if (
+      event?.type === 'dealt' ||
+      event?.type === 'card-played' ||
+      event?.type === 'starter-cut' ||
+      event?.type === 'discarded'
+    )
+      playSound('card');
+  }, [session, prefs.sound]);
   // The Record grows when the win is revealed, never for an abandoned Game.
   const [record, setRecord] = useState(() =>
     storage === null ? EMPTY_RECORD : loadRecord(storage),
   );
   const { result } = model;
-  const key = gameKey(session.seed, session.actions.length);
+  const key = session.gameId ?? gameKey(session.seed, session.actions.length);
   useEffect(() => {
     if (result === null) return;
     const next = recordGame(record, result, human, key);
@@ -71,52 +120,260 @@ export function App({
     if (storage !== null) saveRecord(storage, cleared);
     setRecord(cleared);
   };
+  const player = (seat: 0 | 1) => (
+    <div className={seat === human ? 'player blue' : 'player coral'}>
+      <i />
+      {seat === human ? 'You' : 'Computer'}{' '}
+      <strong key={model.scores[seat]}>{model.scores[seat]}</strong>
+      {model.dealer === seat && <span className="dealer">Dealer</span>}
+    </div>
+  );
+  const toggleSound = () => {
+    if (!prefs.sound) {
+      unlock();
+      playSound('score');
+    }
+    setPrefs({ ...prefs, sound: !prefs.sound });
+  };
   return (
-    <div className="app">
+    <div
+      className={'app ' + (prefs.night ? 'night' : '')}
+      onPointerDown={() => {
+        if (prefs.sound) unlock();
+      }}
+      onKeyDown={() => {
+        if (prefs.sound) unlock();
+      }}
+      onClick={(e) => {
+        if (prefs.sound && (e.target as HTMLElement).closest('button.card'))
+          playSound('card');
+      }}
+    >
       <header className="top">
-        <h1>Cribbage</h1>
-        <div className="scores" aria-label="Scores">
-          <span>
-            You <strong>{model.scores[human]}</strong>
-          </span>
-          <span>
-            Computer <strong>{model.scores[otherSeat(human)]}</strong>
-          </span>
-          {model.round > 0 && (
-            <span className="round">Round {model.round}</span>
-          )}
+        <div className="wrap">
+          <h1>
+            <img alt="" src={mark} />
+            Cribbage
+          </h1>
+          <nav aria-label="Game tools">
+            <button
+              className="tool"
+              aria-label="How to play"
+              title="How to play"
+              onClick={() => {
+                setPanel('How to play');
+              }}
+            >
+              <BookOpen />
+              <span>How to play</span>
+            </button>
+            <button
+              className="tool"
+              aria-label="Game log"
+              title="Game log and record"
+              onClick={() => {
+                setPanel('Game log');
+              }}
+            >
+              <History />
+              <span>Game log</span>
+            </button>
+            <span className="divider" />
+            <button
+              className="tool"
+              aria-label={prefs.sound ? 'Mute sound' : 'Enable sound'}
+              title={prefs.sound ? 'Mute sound' : 'Enable sound'}
+              onClick={toggleSound}
+            >
+              {prefs.sound ? <Volume2 /> : <VolumeX />}
+            </button>
+            <button
+              className="tool"
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => {
+                setPanel('Settings');
+              }}
+            >
+              <Settings />
+            </button>
+            <button className="new" aria-label="New game" onClick={startNew}>
+              <Plus />
+              <span>New game</span>
+            </button>
+          </nav>
         </div>
-        <nav className="top-actions">
-          <a className="quiet quiet-link" href="#log">
-            Log
-          </a>
-          <button type="button" className="quiet" onClick={startNew}>
-            New game
-          </button>
-        </nav>
       </header>
-      <Board
-        scores={model.scores}
-        previous={model.previousScores}
-        human={human}
-      />
-      <Table
-        model={model}
-        human={human}
-        legal={game.legal}
-        humanToAct={game.humanToAct}
-        pause={game.pause}
-        onAct={game.act}
-        onContinue={game.continueShow}
-        onNewGame={startNew}
-        record={record}
-        onResetRecord={resetRecord}
-      />
-      <Log events={session.events.slice(0, session.revealed)} human={human} />
+      <div className="wrap arena">
+        <div className="scores" aria-label="Scores">
+          {player(human)}
+          <div className="round">
+            Round {model.round || 1} <i />
+            <span>First to 121</span>
+          </div>
+          {player(otherSeat(human))}
+        </div>
+        <Board
+          scores={model.scores}
+          previous={model.previousScores}
+          human={human}
+        />
+        <Table
+          onHint={() => suggest(viewFor(session.engine, human))}
+          model={model}
+          human={human}
+          legal={game.legal}
+          humanToAct={game.humanToAct}
+          pause={game.pause}
+          onAct={game.act}
+          onContinue={game.continueShow}
+          onNewGame={startNew}
+          record={result ? recordGame(record, result, human, key) : record}
+          summary={
+            result ? summarize(session.events, session.startingScores) : null
+          }
+          onResetRecord={resetRecord}
+        />
+      </div>
+      <dialog
+        ref={dialog}
+        aria-labelledby="panel-title"
+        onCancel={() => {
+          setPanel(null);
+        }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setPanel(null);
+        }}
+      >
+        <div className="sheet">
+          <header>
+            <h2 id="panel-title">{panel}</h2>
+            <button
+              aria-label="Close"
+              className="tool"
+              onClick={() => {
+                setPanel(null);
+              }}
+            >
+              <X />
+            </button>
+          </header>
+          {panel === 'How to play' && <Guide />}
+          {panel === 'New game' && (
+            <>
+              <p>
+                This will replace your current game. Your win and loss record
+                will stay the same.
+              </p>
+              <div className="controls">
+                <button
+                  className="quiet"
+                  onClick={() => {
+                    setPanel(null);
+                  }}
+                >
+                  Keep playing
+                </button>
+                <button className="action" onClick={deal}>
+                  Deal new game
+                </button>
+              </div>
+            </>
+          )}
+          {panel === 'Settings' && (
+            <>
+              <h3>Computer opponent</h3>
+              <div className="options">
+                {['Casual', 'Standard'].map((label, i) => (
+                  <button
+                    key={label}
+                    aria-pressed={prefs.casual === (i === 0)}
+                    onClick={() => {
+                      setPrefs({ ...prefs, casual: i === 0 });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p>
+                {prefs.casual
+                  ? 'Plays random legal moves for a relaxed game.'
+                  : 'Weighs discards and looks for scoring plays.'}{' '}
+                Changes apply from the next computer decision.
+              </p>
+              <h3>Game speed</h3>
+              <div className="options">
+                {(
+                  [
+                    ['Slow', 1.6],
+                    ['Normal', 1],
+                    ['Fast', 0.35],
+                  ] as const
+                ).map(([label, speed]) => (
+                  <button
+                    key={label}
+                    aria-pressed={prefs.speed === speed}
+                    onClick={() => {
+                      setPrefs({ ...prefs, speed });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <h3>Table felt</h3>
+              <div className="options">
+                {['Evergreen', 'Midnight'].map((label, i) => (
+                  <button
+                    key={label}
+                    aria-pressed={prefs.night === (i === 1)}
+                    onClick={() => {
+                      setPrefs({ ...prefs, night: i === 1 });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button className="switch" onClick={toggleSound}>
+                Sound effects <b>{prefs.sound ? 'On' : 'Off'}</b>
+              </button>
+            </>
+          )}
+          <div hidden={panel !== 'Game log'}>
+            <div className="stats">
+              <span>
+                Wins <b>{record.you.wins}</b>
+              </span>
+              <span>
+                Losses <b>{record.computer.wins}</b>
+              </span>
+              <span>
+                Skunks won <b>{record.you.skunks + record.you.doubleSkunks}</b>
+              </span>
+            </div>
+            <Log
+              events={session.events.slice(0, session.revealed)}
+              human={human}
+            />
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }
-
+type Panel = 'How to play' | 'New game' | 'Settings' | 'Game log';
+function readPrefs(storage: Storage | null) {
+  const value = storage && readItem(storage, 'cribbage.preferences');
+  const p = isObject(value) ? value : {};
+  return {
+    night: p.night === true,
+    sound: p.sound !== false,
+    speed: p.speed === 0.35 || p.speed === 1.6 ? p.speed : 1,
+    casual: p.casual === true,
+  };
+}
 function freshSeed(): number {
   return Math.floor(Math.random() * 2 ** 31);
 }

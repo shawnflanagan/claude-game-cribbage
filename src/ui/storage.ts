@@ -1,5 +1,5 @@
 import {
-  createRng,
+  WINNING_SCORE,
   isCard,
   replay,
   type Action,
@@ -18,10 +18,14 @@ export const STORAGE_KEY = 'cribbage.game';
 export type SavedGame = {
   readonly version: 1;
   readonly seed: number;
+  /** Distinguishes multiple games with the same deal. Absent in legacy saves. */
+  readonly gameId?: string;
   readonly human: Seat;
   readonly opponentRng: number;
   readonly actions: readonly Action[];
-  /** Where the scores started; absent in saves from before handicaps. */
+  /** Last visible event and steps counted during the show. */
+  readonly cursor?: { revealed: number; counted: number };
+  /** Starting scores. Older saves start at zero. */
   readonly scores?: PerSeat<number>;
 };
 
@@ -29,16 +33,20 @@ export function serialize(session: Session): SavedGame {
   return {
     version: 1,
     seed: session.seed,
+    ...(session.gameId ? { gameId: session.gameId } : {}),
     human: session.human,
     opponentRng: session.opponentRng.state,
     actions: session.actions,
     scores: session.startingScores,
+    ...(session.gameId !== undefined || session.revealed > 0
+      ? { cursor: { revealed: session.revealed, counted: session.counted } }
+      : {}),
   };
 }
 
 /**
  * Rebuilds a Session from a save by replaying its Actions, with the
- * presentation caught up so nothing animates. A finished Game comes back
+ * presentation cursor preserved. Older saves resume fully revealed. A finished Game comes back
  * on its result screen. Returns null for anything that does not replay.
  */
 export function restore(saved: unknown): Session | null {
@@ -46,8 +54,9 @@ export function restore(saved: unknown): Session | null {
   const scores = saved.scores ?? [0, 0];
   const replayed = replay(saved.seed, saved.actions, { scores });
   if (!replayed.ok) return null;
-  return revealAll({
+  const session: Session = {
     seed: saved.seed,
+    ...(saved.gameId ? { gameId: saved.gameId } : {}),
     human: saved.human,
     startingScores: scores,
     engine: replayed.state,
@@ -55,8 +64,23 @@ export function restore(saved: unknown): Session | null {
     actions: saved.actions,
     revealed: 0,
     counted: 0,
-    opponentRng: createRng(saved.opponentRng),
-  });
+    // The initial state is unsigned, while subsequent draws store signed
+    // 32-bit values. Preserve either representation exactly on reload.
+    opponentRng: { state: saved.opponentRng },
+  };
+  if (saved.cursor === undefined) return revealAll(session);
+  const { revealed, counted } = saved.cursor;
+  if (revealed > session.events.length || revealed < 0 || counted < 0)
+    return null;
+  const last = session.events
+    .slice(0, revealed)
+    .findLast((e) => e.type !== 'scored' && e.type !== 'round-ended');
+  if (
+    counted >
+    (last?.type === 'show-counted' ? last.tally.combinations.length : 0)
+  )
+    return null;
+  return { ...session, revealed, counted };
 }
 
 export function saveGame(storage: Storage, session: Session): void {
@@ -109,7 +133,13 @@ function isScores(value: unknown): value is PerSeat<number> {
   return (
     Array.isArray(value) &&
     value.length === 2 &&
-    value.every((n) => Number.isInteger(n))
+    value.every(
+      (n: unknown) =>
+        typeof n === 'number' &&
+        Number.isInteger(n) &&
+        n >= 0 &&
+        n < WINNING_SCORE,
+    )
   );
 }
 
@@ -130,9 +160,19 @@ function isSavedGame(value: unknown): value is SavedGame {
   return (
     isObject(value) &&
     value.version === 1 &&
-    Number.isInteger(value.seed) &&
+    Number.isSafeInteger(value.seed) &&
+    (value.gameId === undefined ||
+      (typeof value.gameId === 'string' &&
+        /^[a-f0-9]{32}$/.test(value.gameId))) &&
     isSeat(value.human) &&
+    typeof value.opponentRng === 'number' &&
     Number.isInteger(value.opponentRng) &&
+    value.opponentRng >= -0x80000000 &&
+    value.opponentRng <= 0xffffffff &&
+    (value.cursor === undefined ||
+      (isObject(value.cursor) &&
+        Number.isSafeInteger(value.cursor.revealed) &&
+        Number.isSafeInteger(value.cursor.counted))) &&
     Array.isArray(value.actions) &&
     value.actions.every(isAction) &&
     (value.scores === undefined || isScores(value.scores))

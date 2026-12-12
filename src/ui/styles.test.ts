@@ -6,7 +6,7 @@ const COLOUR = /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/;
 describe('the stylesheet', () => {
   it('keeps every hex, rgb, and hsl colour in a token, so dark mode can redefine them', () => {
     const strays = css
-      .split('\n')
+      .split(/[;{}]/)
       .map((line, i) => [i + 1, line] as const)
       .filter(([, line]) => COLOUR.test(line) && !line.trim().startsWith('--'));
     expect(strays).toEqual([]);

@@ -1,3 +1,7 @@
+import type { Summary } from '../summary';
+import { useState } from 'react';
+import { ArrowRight, Lightbulb } from 'lucide-react';
+import type { Hint } from '../hint';
 import {
   otherSeat,
   sameCard,
@@ -6,16 +10,17 @@ import {
   type Seat,
   type Tally,
 } from '../../engine';
-import { cardKey } from '../cards';
+import { cardKey, formatCard } from '../cards';
 import { combinations, describeCut, seatName } from '../log';
 import type { GameRecord } from '../record';
 import type { LastTally, Pause, TableModel } from '../session';
-import { chipLabel, countingOrder, showPhrase } from '../show';
-import { CardBack, CardView } from './CardView';
+import { combinationName, chipLabel, countingOrder, showPhrase } from '../show';
+import { cardName, CardBack, CardView } from './CardView';
 import { GameOver } from './GameOver';
 import { DiscardHand, HiddenHand, PeggingHand, ShownHand } from './Hand';
 
 type Props = {
+  onHint?: () => Hint;
   model: TableModel;
   human: Seat;
   /** The human's legal Pegging cards right now; empty unless it is their turn. */
@@ -26,10 +31,12 @@ type Props = {
   onContinue: () => void;
   onNewGame: () => void;
   record: GameRecord;
+  summary?: Summary | null;
   onResetRecord: () => void;
 };
 
 export function Table({
+  onHint,
   model,
   human,
   legal,
@@ -39,151 +46,290 @@ export function Table({
   onContinue,
   onNewGame,
   record,
+  summary = null,
   onResetRecord,
 }: Props) {
   const computer = otherSeat(human);
   const who = (seat: Seat) => seatName(seat, human);
-  const showing = model.stage === 'show' || model.stage === 'over';
-  const computerShown = model.shows.some(
-    (s) => s.seat === computer && s.source === 'hand',
-  );
+  const showing = model.stage === 'show';
   const latestShow = model.shows.at(-1);
-  const lit =
-    latestShow === undefined ? [] : litCards(latestShow.tally, model.counted);
-  const isLit = (card: Card) => lit.some((c) => sameCard(c, card));
-  const phraseFor = (seat: Seat, source: 'hand' | 'crib') =>
-    latestShow?.seat === seat &&
-    latestShow.source === source && (
-      <p className="phrase" aria-live="polite">
-        {showPhrase(latestShow.tally, model.counted)}
-      </p>
-    );
+  const [review, setReview] = useState<{
+    show: typeof latestShow;
+    index: number;
+  } | null>(null);
+  const index =
+    review && review.show === latestShow ? review.index : model.counted;
+  const lit = latestShow === undefined ? [] : litCards(latestShow.tally, index);
+  const active = latestShow?.seat;
+  const isCrib = latestShow?.source === 'crib';
+  const done = pause.kind === 'continue';
+  const status = statusLine(model, human, humanToAct, who);
+  const sorted = (cards: readonly Card[]) =>
+    [...cards].sort((a, b) => a.rank - b.rank);
+  const [advice, setAdvice] = useState<{ hand: string; hint: Hint } | null>(
+    null,
+  );
+  const hand = model.hands[human];
+  const handId = String(model.round) + hand.map(cardKey).join();
+  const hint = humanToAct && advice?.hand === handId ? advice.hint : undefined;
+  const help = onHint && (
+    <button
+      className="quiet hint"
+      disabled={!humanToAct}
+      aria-pressed={!!hint}
+      onClick={() => {
+        setAdvice(hint ? null : { hand: handId, hint: onHint() });
+      }}
+    >
+      <Lightbulb />
+      Hint
+    </button>
+  );
+  const cribName = model.dealer === human ? 'your crib' : 'the computer’s crib';
+  const peg = model.stage === 'pegging';
+  const cutting = model.stage === 'cutting';
+  const tally = model.lastTally;
   return (
-    <main className="table">
-      <section className="seat seat-computer" aria-label="Computer">
-        <header>
-          <span className="name">Computer</span>
-          {model.dealer === computer && <span className="badge">Dealer</span>}
-          {model.saidGo === computer && <span className="badge">Go</span>}
-        </header>
-        {computerShown ? (
-          <>
-            <ShownHand cards={model.kept[computer]} lit={lit} />
-            {phraseFor(computer, 'hand')}
-          </>
-        ) : (
-          <HiddenHand
-            size={
-              showing
-                ? model.kept[computer].length
-                : model.hands[computer].length
-            }
-          />
-        )}
-      </section>
-
-      <section className="middle">
-        {model.stage === 'over' && model.result !== null && (
-          <GameOver
-            result={model.result}
-            human={human}
-            record={record}
-            onNewGame={onNewGame}
-            onResetRecord={onResetRecord}
-          />
-        )}
-        {model.stage === 'cutting' && model.cuts !== null && (
-          <div className="cut" aria-label="Cut for deal">
-            <span>You</span>
-            <CardView card={model.cuts[human]} />
-            <span>Computer</span>
-            <CardView card={model.cuts[computer]} />
+    <main className={'table ' + model.stage}>
+      <div className="sr" role="status">
+        {status}
+      </div>
+      {model.stage === 'over' && model.result ? (
+        <GameOver
+          result={model.result}
+          human={human}
+          record={record}
+          summary={summary}
+          onNewGame={onNewGame}
+          onResetRecord={onResetRecord}
+        />
+      ) : cutting ? (
+        <div className="cut">
+          <div className="eyebrow">Cut for deal</div>
+          <div className="cards">
+            {model.cuts ? (
+              <>
+                <div>
+                  <CardView card={model.cuts[human]} />
+                  You
+                </div>
+                <div>
+                  <CardView card={model.cuts[computer]} />
+                  Computer
+                </div>
+              </>
+            ) : (
+              <CardBack slot="cut" />
+            )}
           </div>
-        )}
-        {model.stage !== 'cutting' && (
-          <div className="centre">
-            <div className="deck-area">
-              <span className="label">Starter</span>
-              {model.starter === null ? (
-                <CardBack slot="deck" />
+          <h2>
+            {model.cuts === null
+              ? 'Low card deals'
+              : model.dealer === human
+                ? 'You deal first'
+                : model.dealer === null
+                  ? 'Tie · Cut again'
+                  : 'Computer deals first'}
+          </h2>
+        </div>
+      ) : showing ? (
+        <div className="counting">
+          <div className="eyebrow">
+            The show · {model.shows.length || 1} of 3
+          </div>
+          <h2>
+            {latestShow
+              ? (active === human ? 'Your' : 'Computer’s') +
+                (isCrib ? ' crib' : ' hand')
+              : 'Counting hands'}
+            {latestShow && (
+              <b>
+                {' '}
+                +
+                {countingOrder(latestShow.tally)
+                  .slice(0, model.counted)
+                  .reduce((s, c) => s + c.points, 0)}
+              </b>
+            )}
+          </h2>
+          <div className="show-cards">
+            <div className="starter">
+              {model.starter && (
+                <CardView
+                  card={model.starter}
+                  lit={lit.some(
+                    (c) => model.starter && sameCard(c, model.starter),
+                  )}
+                />
+              )}
+              <span>Starter</span>
+            </div>
+            <section
+              aria-label="Computer"
+              className={active === computer && !isCrib ? '' : 'sr'}
+            >
+              {model.shows.some(
+                (s) => s.seat === computer && s.source === 'hand',
+              ) ? (
+                <ShownHand cards={sorted(model.kept[computer])} lit={lit} />
               ) : (
-                <CardView card={model.starter} lit={isLit(model.starter)} />
+                <HiddenHand size={model.kept[computer].length} />
+              )}
+            </section>
+            <section
+              aria-label="You"
+              className={active === human && !isCrib ? '' : 'sr'}
+            >
+              <ShownHand cards={sorted(model.kept[human])} lit={lit} />
+            </section>
+            {model.crib && <ShownHand cards={sorted(model.crib)} lit={lit} />}
+          </div>
+          {latestShow && (
+            <>
+              <p className="phrase sr" aria-live="polite">
+                {showPhrase(latestShow.tally, model.counted)}
+              </p>
+              <div className="breakdown">
+                {latestShow.tally.total === 0
+                  ? 'No points this time'
+                  : countingOrder(latestShow.tally)
+                      .slice(0, model.counted)
+                      .map((c, i) => (
+                        <button
+                          key={i}
+                          title={c.cards.map(formatCard).join(' ')}
+                          aria-label={
+                            combinationName(c) +
+                            ' for ' +
+                            String(c.points) +
+                            ' with ' +
+                            c.cards.map(cardName).join(', ')
+                          }
+                          disabled={!done}
+                          aria-pressed={index === i + 1}
+                          onClick={() => {
+                            setReview({ show: latestShow, index: i + 1 });
+                          }}
+                        >
+                          {combinationName(c)} <b>+{c.points}</b>
+                        </button>
+                      ))}
+              </div>
+            </>
+          )}
+          {done ? (
+            <button className="action" onClick={onContinue}>
+              Continue <ArrowRight />
+            </button>
+          ) : (
+            <span className="waiting">Counting…</span>
+          )}
+        </div>
+      ) : (
+        <>
+          <section className="seat seat-computer" aria-label="Computer">
+            <HiddenHand size={model.hands[computer].length} />
+            <span className="opponent">
+              {model.saidGo === computer ? 'Computer says “Go”' : 'Computer'}
+            </span>
+          </section>
+          <section className="middle">
+            <div className="deck-area">
+              {model.starter ? (
+                <CardView card={model.starter} />
+              ) : (
+                <CardBack slot="deck" />
+              )}
+              <span className="label">
+                {model.starter ? 'Starter' : 'Deck'}
+              </span>
+            </div>
+            <div className="focus">
+              {peg ? (
+                <PlayRows model={model} human={human} />
+              ) : (
+                <>
+                  <div className="eyebrow">
+                    {humanToAct ? 'Your turn' : 'Discard'}
+                  </div>
+                  <h2>
+                    {hand.length === 6 ? (
+                      <>
+                        Choose <em>2 cards</em> for {cribName}
+                      </>
+                    ) : (
+                      'Cutting the starter…'
+                    )}
+                  </h2>
+                  {hint && (
+                    <p className="tip" aria-live="polite">
+                      {hint.message}
+                    </p>
+                  )}
+                </>
               )}
             </div>
             <div className="crib-area">
-              <span className="label">Crib</span>
-              <div className="cards">
-                {model.crib !== null ? (
-                  model.crib.map((c) => (
-                    <CardView key={cardKey(c)} card={c} lit={isLit(c)} />
-                  ))
-                ) : (
-                  <>
-                    {model.discards[human].map((c) => (
-                      <CardBack key={cardKey(c)} of={c} />
-                    ))}
-                    {model.discards[computer].map((_, i) => (
-                      <CardBack key={i} slot={`crib-${String(i)}`} />
-                    ))}
-                  </>
-                )}
+              <div className="pile">
+                {model.discards[human].map((c) => (
+                  <CardBack key={cardKey(c)} of={c} />
+                ))}
+                {model.discards[computer].map((_, i) => (
+                  <CardBack key={i} slot={'crib-' + String(i)} />
+                ))}
               </div>
-              {model.dealer !== null && phraseFor(model.dealer, 'crib')}
+              <span className="label">
+                {model.dealer === human ? 'Your crib' : 'Their crib'}
+              </span>
             </div>
-          </div>
-        )}
-        {model.stage === 'pegging' && <PlayRows model={model} human={human} />}
-        <p className="status" role="status">
-          {statusLine(model, human, humanToAct, who)}
-        </p>
-        {model.lastTally !== null && model.lastTally.source === 'heels' && (
-          <p className="scoring">
-            {who(model.lastTally.seat)}: {combinations(model.lastTally.tally)}
-          </p>
-        )}
-        {pause.kind === 'continue' && (
-          <button type="button" className="action" onClick={onContinue}>
-            Continue
-          </button>
-        )}
-      </section>
-
-      <section className="seat seat-human" aria-label="You">
-        <header>
-          <span className="name">You</span>
-          {model.dealer === human && <span className="badge">Dealer</span>}
-          {model.saidGo === human && <span className="badge">Go</span>}
-        </header>
-        {model.stage === 'discarding' && model.discards[human].length === 0 ? (
-          <DiscardHand
-            cards={model.hands[human]}
-            enabled={humanToAct}
-            onDiscard={(cards) => {
-              onAct({ type: 'discard', seat: human, cards });
-            }}
-          />
-        ) : model.stage === 'pegging' ? (
-          <PeggingHand
-            cards={model.hands[human]}
-            legal={humanToAct ? legal : []}
-            onPlay={(card) => {
-              onAct({ type: 'play', seat: human, card });
-            }}
-          />
-        ) : (
-          <>
-            <ShownHand
-              cards={showing ? model.kept[human] : model.hands[human]}
-              lit={lit}
-            />
-            {phraseFor(human, 'hand')}
-          </>
-        )}
-      </section>
+          </section>
+          <section className="seat seat-human" aria-label="You">
+            {peg ? (
+              <>
+                <div className="prompt" aria-live="polite">
+                  {hint
+                    ? hint.message
+                    : tally?.source === 'heels'
+                      ? who(tally.seat) + ' · ' + combinations(tally.tally)
+                      : model.saidGo === human
+                        ? 'You say “Go”'
+                        : humanToAct
+                          ? model.saidGo === computer
+                            ? 'Computer says “Go” · Play again'
+                            : 'Your turn · Play a card'
+                          : hand.length === 0
+                            ? 'Your cards are played'
+                            : 'Computer’s turn'}
+                </div>
+                <PeggingHand
+                  cards={sorted(hand)}
+                  legal={humanToAct ? legal : []}
+                  suggested={hint?.cards ?? []}
+                  onPlay={(card) => {
+                    onAct({ type: 'play', seat: human, card });
+                  }}
+                />
+                <div className="controls">{help}</div>
+              </>
+            ) : hand.length === 6 ? (
+              <DiscardHand
+                cards={sorted(hand)}
+                enabled={humanToAct}
+                help={help}
+                suggested={hint?.cards ?? []}
+                onDiscard={(cards) => {
+                  onAct({ type: 'discard', seat: human, cards });
+                }}
+              />
+            ) : (
+              <ShownHand cards={sorted(hand)} />
+            )}
+          </section>
+        </>
+      )}
     </main>
   );
 }
-
 function statusLine(
   model: TableModel,
   human: Seat,
@@ -218,9 +364,8 @@ function statusLine(
 }
 
 /**
- * Pegging as two rows, one per Seat, so who played what is never in doubt.
- * Cards keep their play order left to right across both rows; the Count sits
- * between them; each Seat's earlier sequences lie face down beside its row.
+ * Group by player for assistive technology. Visually, the two groups
+ * share a single timeline, with prior sequences stacked beside it.
  */
 function PlayRows({ model, human }: { model: TableModel; human: Seat }) {
   const computer = otherSeat(human);
@@ -228,17 +373,19 @@ function PlayRows({ model, human }: { model: TableModel; human: Seat }) {
   return (
     <div
       className="play-rows"
+      data-size={model.sequence.length}
+      data-piles={model.playedPile.some((p) => p.length > 0)}
       role="group"
       aria-label="Pegging"
       style={{
-        gridTemplateColumns: `var(--card-w) repeat(${String(columns)}, var(--card-w))`,
+        gridTemplateColumns: `var(--pile-width) repeat(${String(columns)}, minmax(0,var(--card-w)))`,
       }}
     >
-      <PlayRow seat={computer} human={human} row={1} model={model} />
-      <div className="count" style={{ gridRow: 2, gridColumn: '1 / -1' }}>
+      <PlayRow seat={computer} human={human} model={model} />
+      <div className="count" style={{ gridRow: 1, gridColumn: '1 / -1' }}>
         Count <strong>{model.count}</strong>
       </div>
-      <PlayRow seat={human} human={human} row={3} model={model} />
+      <PlayRow seat={human} human={human} model={model} />
     </div>
   );
 }
@@ -246,12 +393,10 @@ function PlayRows({ model, human }: { model: TableModel; human: Seat }) {
 type PlayRowProps = {
   seat: Seat;
   human: Seat;
-  /** The grid row this Seat's cards occupy. */
-  row: number;
   model: TableModel;
 };
 
-function PlayRow({ seat, human, row, model }: PlayRowProps) {
+function PlayRow({ seat, human, model }: PlayRowProps) {
   const mine = seat === human;
   const pile = model.playedPile[seat];
   return (
@@ -261,15 +406,10 @@ function PlayRow({ seat, human, row, model }: PlayRowProps) {
       aria-label={mine ? 'Your played cards' : "Computer's played cards"}
     >
       <span
-        className="play-row-tint"
-        aria-hidden="true"
-        style={{ gridRow: row, gridColumn: '1 / -1' }}
-      />
-      <span
         className="played-pile"
         role="img"
         aria-label={`${String(pile.length)} played earlier`}
-        style={{ gridRow: row, gridColumn: 1 }}
+        style={{ gridRow: 2, gridColumn: 1 }}
       >
         {pile.map((card) => (
           <CardBack key={cardKey(card)} of={card} />
@@ -285,7 +425,7 @@ function PlayRow({ seat, human, row, model }: PlayRowProps) {
           <span
             key={cardKey(played.card)}
             className="play-slot"
-            style={{ gridRow: row, gridColumn: i + 2 }}
+            style={{ gridRow: 2, gridColumn: i + 2, zIndex: i + 1 }}
           >
             <CardView card={played.card} />
             {i === model.sequence.length - 1 && (

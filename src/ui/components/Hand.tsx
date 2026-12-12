@@ -6,11 +6,19 @@ import { CardBack, CardView } from './CardView';
 type DiscardProps = {
   cards: readonly Card[];
   enabled: boolean;
+  help?: React.ReactNode;
+  suggested?: readonly Card[];
   onDiscard: (cards: readonly [Card, Card]) => void;
 };
 
 /** Six cards; tap two, then send them to the Crib. */
-export function DiscardHand({ cards, enabled, onDiscard }: DiscardProps) {
+export function DiscardHand({
+  cards,
+  enabled,
+  help,
+  suggested = [],
+  onDiscard,
+}: DiscardProps) {
   const [selected, setSelected] = useState<readonly Card[]>([]);
   const toggle = (card: Card) => {
     setSelected((current) =>
@@ -30,6 +38,7 @@ export function DiscardHand({ cards, enabled, onDiscard }: DiscardProps) {
           <CardView
             key={cardKey(card)}
             card={card}
+            lit={suggested.some((c) => sameCard(c, card))}
             selected={selected.some((c) => sameCard(c, card))}
             disabled={!enabled}
             onClick={() => {
@@ -38,19 +47,26 @@ export function DiscardHand({ cards, enabled, onDiscard }: DiscardProps) {
           />
         ))}
       </div>
-      <button
-        type="button"
-        className="action"
-        disabled={!ready}
-        onClick={() => {
-          if (a !== undefined && b !== undefined) {
-            onDiscard([a, b]);
-            setSelected([]);
-          }
-        }}
-      >
-        Send to crib
-      </button>
+      <div className="controls">
+        <button
+          aria-label="Send to crib"
+          type="button"
+          className="action"
+          disabled={!ready}
+          onClick={() => {
+            if (a !== undefined && b !== undefined) {
+              onDiscard([a, b]);
+              setSelected([]);
+            }
+          }}
+        >
+          Send to crib{' '}
+          <span className="counter" aria-live="polite">
+            {selected.length} / 2
+          </span>
+        </button>
+        {help}
+      </div>
     </div>
   );
 }
@@ -59,11 +75,17 @@ type PeggingProps = {
   cards: readonly Card[];
   /** Which cards may be played right now; empty when it is not your turn. */
   legal: readonly Card[];
+  suggested?: readonly Card[];
   onPlay: (card: Card) => void;
 };
 
 /** Your remaining cards; one tap plays, illegal cards are greyed out. */
-export function PeggingHand({ cards, legal, onPlay }: PeggingProps) {
+export function PeggingHand({
+  cards,
+  legal,
+  suggested = [],
+  onPlay,
+}: PeggingProps) {
   return (
     <div className="hand">
       <div className="cards">
@@ -71,6 +93,7 @@ export function PeggingHand({ cards, legal, onPlay }: PeggingProps) {
           <CardView
             key={cardKey(card)}
             card={card}
+            lit={suggested.some((c) => sameCard(c, card))}
             disabled={!legal.some((c) => sameCard(c, card))}
             onClick={() => {
               onPlay(card);

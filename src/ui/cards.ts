@@ -50,7 +50,7 @@ export type Pip = {
   readonly inverted: boolean;
 };
 
-/** Jack, Queen, and King carry a picture (here, a letter) instead of pips. */
+/** Jack, Queen, and King carry a picture instead of pips. */
 export function isCourt(rank: Rank): boolean {
   return rank > 10;
 }

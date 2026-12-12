@@ -3,7 +3,15 @@ import { viewFor } from '../engine';
 import { heuristicOpponent, randomOpponent } from '../opponent';
 import { describeEvent } from './log';
 import { memoryStorage } from './memoryStorage';
-import { computerAct, humanAct, startSession, type Session } from './session';
+import {
+  computerAct,
+  humanAct,
+  startSession,
+  type Session,
+  present,
+  nextPause,
+  reveal,
+} from './session';
 import {
   clearGame,
   loadGame,
@@ -137,29 +145,7 @@ describe('saving a Game', () => {
   });
 
   it('restores a finished Game onto its result screen', () => {
-    let session = startSession(2026);
-    for (
-      let guard = 0;
-      guard < 5000 && session.engine.phase !== 'game-over';
-      guard++
-    ) {
-      const view = viewFor(session.engine, HUMAN);
-      if (view.phase === 'discard' && !view.discarded[HUMAN]) {
-        const [a, b] = view.hand;
-        if (a === undefined || b === undefined) break;
-        session = humanAct(session, {
-          type: 'discard',
-          seat: HUMAN,
-          cards: [a, b],
-        });
-      } else if (view.phase === 'pegging' && view.pegging?.turn === HUMAN) {
-        const card = view.pegging.legal[0];
-        if (card === undefined) break;
-        session = humanAct(session, { type: 'play', seat: HUMAN, card });
-      } else {
-        session = computerAct(session, heuristicOpponent) ?? session;
-      }
-    }
+    const session = completeGame();
     expect(session.engine.phase).toBe('game-over');
     const restored = restore(serialize(session));
     expect(restored?.engine.phase).toBe('game-over');
@@ -208,4 +194,82 @@ describe('the browser store', () => {
       clearGame(broken);
     }).not.toThrow();
   });
+});
+
+describe('presentation saves', () => {
+  it('rejects impossible starting scores and presentation positions', () => {
+    const saved = serialize(startSession(5));
+    for (const scores of [
+      [-1, 5],
+      [121, 0],
+      [0, 0.5],
+    ])
+      expect(restore({ ...saved, scores })).toBeNull();
+    for (const cursor of [
+      { revealed: 99, counted: 0 },
+      { revealed: 1, counted: 2 },
+      null,
+    ])
+      expect(restore({ ...saved, cursor })).toBeNull();
+  });
+});
+function completeGame() {
+  let session = startSession(2026);
+  for (
+    let guard = 0;
+    guard < 5000 && session.engine.phase !== 'game-over';
+    guard++
+  ) {
+    const view = viewFor(session.engine, HUMAN);
+    if (view.phase === 'discard' && !view.discarded[HUMAN]) {
+      const [a, b] = view.hand;
+      if (a === undefined || b === undefined) break;
+      session = humanAct(session, {
+        type: 'discard',
+        seat: HUMAN,
+        cards: [a, b],
+      });
+    } else if (view.phase === 'pegging' && view.pegging?.turn === HUMAN) {
+      const card = view.pegging.legal[0];
+      if (card === undefined) break;
+      session = humanAct(session, { type: 'play', seat: HUMAN, card });
+    } else {
+      session = computerAct(session, heuristicOpponent) ?? session;
+    }
+  }
+  return session;
+}
+
+it('replays a save at every reveal and scoring step of a complete game', () => {
+  const game = completeGame();
+  let session: Session = { ...game, revealed: 0, counted: 0 };
+  let scoringSteps = 0;
+  while (session.revealed < session.events.length) {
+    session = reveal(session);
+    const restored = restore(JSON.parse(JSON.stringify(serialize(session))));
+    if (!restored) throw Error('Lost a saved position');
+    expect(present(restored)).toEqual(present(session));
+    expect(nextPause(restored)).toEqual(nextPause(session));
+    if (session.counted > 0) scoringSteps++;
+  }
+  expect(scoringSteps).toBeGreaterThan(0);
+}, 30000);
+it('preserves game identity across reloads, including before the opening cut', () => {
+  const session = {
+    ...startSession(3),
+    gameId: '0123456789abcdef0123456789abcdef',
+  };
+  const restored = restore(serialize(session));
+  expect(restored?.revealed).toBe(0);
+  expect(restored?.gameId).toEqual(session.gameId);
+  expect(restore({ ...serialize(session), gameId: 'bad' })).toBeNull();
+});
+
+it('preserves signed and unsigned opponent stream positions exactly', () => {
+  const saved = serialize(startSession(1));
+  for (const state of [-1895482710, 2399484586]) {
+    const restored = restore({ ...saved, opponentRng: state });
+    expect(restored?.opponentRng.state).toBe(state);
+  }
+  expect(restore({ ...saved, opponentRng: 2 ** 32 })).toBeNull();
 });

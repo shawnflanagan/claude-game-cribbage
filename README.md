@@ -1,37 +1,53 @@
 # Cribbage
 
-Two-player, six-card cribbage in the browser: you against a computer opponent. A learning project built with a pure, testable game engine and a thin React UI.
+[Play Cribbage](https://shawnflanagan.github.io/claude-game-cribbage/)
 
-**Play it:** https://shawnflanagan.github.io/claude-game-cribbage/
+Play six-card cribbage against a computer, with a live pegboard, original illustrated cards, and optional hints. First to 121 wins.
 
-## Run it locally
+![Cribbage at the discard step](docs/screenshots/desktop-discard.png)
 
-Requires Node 24 (see `.nvmrc`) and pnpm (`corepack enable` installs the pinned version).
+## At the table
+
+- Choose two cards, then press **Send to crib**. The dealer scores the crib. Tap a selected card again to change your mind.
+- During pegging, play any enabled card. A dot below each played card shows who played it. Blue is you and red is the computer. The table handles “Go” and resets the count automatically.
+- Use **Hint** for a suggestion. It only sees the information available to you. For a discard it shows the average value of the four cards you would keep across all 46 possible starters.
+- During the show, select a scoring combination to highlight the cards that earned it. Press **Continue** to move on.
+- Open **Game log** for the latest plays and your record. **Settings** lets you change the speed, felt, sound and opponent. Standard uses strategy. Casual chooses random legal actions.
+- Your current game and settings stay in this browser when local storage is available. Saves are separate for different sites, profiles and local copies. Unconfirmed card selections and open panels are temporary.
+
+## Build and play
+
+Use Node 24 and the pnpm version in package.json.
 
 ```sh
-pnpm install
-pnpm dev          # start the dev server
-pnpm test         # run the tests once
-pnpm test:watch   # run the tests on change
-pnpm test:e2e     # play a Round in headless Chromium against the built site
-pnpm check        # typecheck, lint, format check, test; CI runs these plus test:e2e
-pnpm build        # production build into dist/
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-## What it looks like
+For a self-contained copy run `pnpm offline` and open `dist/Cribbage.html` in a browser. For a normal web deployment use `pnpm build` and serve the contents of `dist/`. The included GitHub Pages workflow sets BASE_PATH for project sites.
 
-| Desktop                                                              | Phone                                                            |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| ![Desktop, choosing a Discard](docs/screenshots/desktop-discard.png) | ![Phone, choosing a Discard](docs/screenshots/phone-discard.png) |
-| ![Desktop, Pegging](docs/screenshots/desktop-pegging.png)            | ![Phone, the Show](docs/screenshots/phone-show.png)              |
-| ![Desktop, dark mode](docs/screenshots/desktop-dark-pegging.png)     | ![Phone, dark mode](docs/screenshots/phone-dark-discard.png)     |
+## Verification
 
-The table follows your system's light or dark setting.
+```sh
+pnpm check
+pnpm exec playwright install chromium
+pnpm test:e2e
+pnpm audit:rules
+```
 
-## How it's put together
+See the [engine, opponent and save review](docs/review.md) for the independent audit, fixes and limits. To reproduce a deal in a fresh browser profile use `?seed=1`. Existing browser saves take priority.
 
-- `src/engine/` will hold the game: pure TypeScript, immutable state, seeded randomness, no React.
-- `src/opponent/` will hold the computer opponent. It sees only what a human in its Seat would.
-- `src/ui/` renders state and sends Actions. It contains no rules of cribbage.
+| Pegging                                          | Alternate felt                                              |
+| ------------------------------------------------ | ----------------------------------------------------------- |
+| ![Pegging](docs/screenshots/desktop-pegging.png) | ![Midnight felt](docs/screenshots/desktop-dark-pegging.png) |
 
-The layer boundaries are enforced by ESLint. Why it's built this way is in `docs/adr/`. The vocabulary the code uses is in `CONTEXT.md`.
+| Phone                                          | Scoring                                  | Alternate felt                                       |
+| ---------------------------------------------- | ---------------------------------------- | ---------------------------------------------------- |
+| ![Discard](docs/screenshots/phone-discard.png) | ![Show](docs/screenshots/phone-show.png) | ![Midnight](docs/screenshots/phone-dark-discard.png) |
+
+## Project layout
+
+- `src/engine/` owns rules, seeded deals, replay and scoring.
+- `src/opponent/` makes decisions from the player's restricted view.
+- `src/ui/` renders the event history and handles sound, presentation, hints and browser storage.
+- `scripts/` contains the offline packager and independent scoring checks.

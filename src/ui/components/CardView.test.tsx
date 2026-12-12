@@ -19,7 +19,7 @@ describe('CardView', () => {
     }
   });
 
-  it('draws court cards as a framed letter with the suit under it', () => {
+  it('draws a court portrait and preserves the rank and suit', () => {
     for (const [rank, letter] of [
       [11, 'J'],
       [12, 'Q'],
@@ -27,6 +27,7 @@ describe('CardView', () => {
     ] as const) {
       const card = renderCard({ rank, suit: 'hearts' });
       const court = card.querySelector('.card-court');
+      expect(court?.querySelector('svg')).not.toBeNull();
       expect(court?.textContent).toBe(`${letter}♥`);
       expect(card.querySelectorAll('.card-pip')).toHaveLength(0);
     }

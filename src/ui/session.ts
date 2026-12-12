@@ -30,6 +30,8 @@ import type { Opponent } from '../opponent';
 export type Session = {
   /** Kept so the Game can be saved and replayed (ADR 0002). */
   readonly seed: number;
+  /** Distinguishes multiple games with the same deal. Absent in legacy saves. */
+  readonly gameId?: string;
   readonly human: Seat;
   /** Where the scores began: zero, or a handicap. Replayed with the seed. */
   readonly startingScores: PerSeat<number>;
@@ -226,7 +228,7 @@ export type TableModel = {
   readonly dealer: Seat | null;
   readonly cuts: PerSeat<Card> | null;
   readonly scores: PerSeat<number>;
-  /** The scores before the latest Tally: where the back pegs sit. */
+  /** Each player’s score before their own latest tally: where the back pegs sit. */
   readonly previousScores: PerSeat<number>;
   /** Cards each Seat still holds at this point of the presentation. */
   readonly hands: PerSeat<readonly Card[]>;
@@ -272,7 +274,11 @@ const EMPTY: TableModel = {
 };
 
 export function present(session: Session): TableModel {
-  const model = session.events.slice(0, session.revealed).reduce(step, EMPTY);
+  const model = session.events.slice(0, session.revealed).reduce(step, {
+    ...EMPTY,
+    scores: session.startingScores,
+    previousScores: session.startingScores,
+  });
   return { ...model, counted: session.counted };
 }
 
@@ -353,7 +359,7 @@ function step(model: TableModel, event: GameEvent): TableModel {
         sequence: [...model.sequence, { seat: event.seat, card: event.card }],
         count: event.count,
         // A Pegging Tally belongs to the card before this one.
-        lastTally: withoutPeggingTally(model.lastTally),
+        lastTally: null,
       };
     case 'tally':
       return {
@@ -378,7 +384,15 @@ function step(model: TableModel, event: GameEvent): TableModel {
         },
       };
     case 'scored':
-      return { ...model, scores: event.scores, previousScores: model.scores };
+      return {
+        ...model,
+        scores: event.scores,
+        previousScores: withSeat(
+          model.previousScores,
+          event.seat,
+          model.scores[event.seat],
+        ),
+      };
     case 'round-ended':
       return model;
     case 'game-won':

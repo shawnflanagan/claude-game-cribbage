@@ -109,15 +109,17 @@ describe('App', () => {
       <App seed={1} pace={0} storage={null} confirmNewGame={confirmNewGame} />,
     );
     await screen.findByRole('button', { name: 'Send to crib' });
-    const before = screen.getByRole('list').textContent;
+    const before = screen.getByRole('list', { hidden: true }).textContent;
     fireEvent.click(screen.getByRole('button', { name: 'New game' }));
     expect(asked).toBe(1);
-    expect(screen.getByRole('list').textContent).toBe(before);
+    expect(screen.getByRole('list', { hidden: true }).textContent).toBe(before);
     answer = true;
     fireEvent.click(screen.getByRole('button', { name: 'New game' }));
     expect(asked).toBe(2);
     await waitFor(() => {
-      expect(screen.getByRole('list').textContent).not.toBe(before);
+      expect(screen.getByRole('list', { hidden: true }).textContent).not.toBe(
+        before,
+      );
     });
   });
 });
@@ -140,7 +142,7 @@ describe('App with a saved Game', () => {
     await waitFor(() => {
       expect(screen.getByText(/Count/)).toBeDefined();
     });
-    const logBefore = screen.getByRole('list').textContent;
+    const logBefore = screen.getByRole('list', { hidden: true }).textContent;
     // The board follows the presented scores.
     const youScore = /You (\d+)/.exec(
       screen.getByLabelText('Scores').textContent,
@@ -158,7 +160,9 @@ describe('App with a saved Game', () => {
     );
     expect(screen.getByText(/Count/).textContent).toBe(countBefore);
     expect(screen.getByLabelText('Scores').textContent).toBe(scoresBefore);
-    expect(screen.getByRole('list').textContent).toBe(logBefore);
+    expect(screen.getByRole('list', { hidden: true }).textContent).toBe(
+      logBefore,
+    );
     expect(
       screen.getByRole('region', { name: 'You' }).querySelectorAll('.card'),
     ).toHaveLength(4);
@@ -178,6 +182,8 @@ describe('App and the Record', () => {
   async function playToTheEnd(): Promise<void> {
     await waitFor(
       () => {
+        if (screen.queryByRole('heading', { name: /You win!|Computer wins\./ }))
+          return;
         const you = screen.getByRole('region', { name: 'You' });
         const send = screen.queryByRole('button', { name: 'Send to crib' });
         if (send !== null) {
@@ -274,7 +280,7 @@ describe('App and the Record', () => {
       loadRecord(storage).you.wins + loadRecord(storage).computer.wins,
     ).toBe(3);
     fireEvent.click(screen.getByRole('button', { name: 'Reset record' }));
-    expect(loadRecord(storage).you.wins).toBe(3);
+    expect(wins(storage)).toBe(3);
     fireEvent.click(screen.getByRole('button', { name: 'Reset record' }));
     const cleared = loadRecord(storage);
     expect(cleared.you.wins + cleared.computer.wins).toBe(0);

@@ -25,7 +25,13 @@ type Command =
   | { type: 'human'; action: Action }
   | { type: 'computer'; opponent: Opponent }
   | { type: 'reveal' }
-  | { type: 'new-game'; seed: number };
+  | { type: 'new-game'; seed: number; gameId: string };
+
+function freshId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+}
 
 function reduce(session: Session, command: Command): Session {
   switch (command.type) {
@@ -36,7 +42,7 @@ function reduce(session: Session, command: Command): Session {
     case 'reveal':
       return reveal(session);
     case 'new-game':
-      return startSession(command.seed);
+      return { ...startSession(command.seed), gameId: command.gameId };
   }
 }
 
@@ -65,13 +71,16 @@ export function useGame(
   pace = 1,
   storage: Storage | null = null,
   firstGame: NewGameOptions = {},
+  paused = false,
 ): Game {
   const [session, dispatch] = useReducer(
     reduce,
     null,
     () =>
-      (storage === null ? null : loadGame(storage)) ??
-      startSession(seed, 0, firstGame),
+      (storage === null ? null : loadGame(storage)) ?? {
+        ...startSession(seed, 0, firstGame),
+        gameId: freshId(),
+      },
   );
   const pause = nextPause(session);
   // Steps that move cards on the table run inside a view transition. A human
@@ -82,19 +91,18 @@ export function useGame(
     });
   };
 
-  // Save after every accepted Action, whichever Seat took it. The Action
-  // list is a new array only when one lands, so reveals do not rewrite.
+  // The engine runs ahead, so save the visible position as well as actions.
   const { actions } = session;
   useEffect(() => {
     if (storage !== null && actions.length > 0) saveGame(storage, session);
-  }, [storage, actions]);
+  }, [storage, session]);
 
   useEffect(() => {
     if (computerToAct(session)) dispatch({ type: 'computer', opponent });
   }, [session, opponent]);
 
   // Re-armed on every cursor step, including one inside a Show count.
-  const delay = pause.kind === 'after' ? pause.ms * pace : null;
+  const delay = pause.kind === 'after' && !paused ? pause.ms * pace : null;
   useEffect(() => {
     if (delay === null) return;
     const timer = setTimeout(() => {
@@ -122,7 +130,7 @@ export function useGame(
     },
     newGame: (next) => {
       if (storage !== null) clearGame(storage);
-      move({ type: 'new-game', seed: next });
+      move({ type: 'new-game', seed: next, gameId: freshId() });
     },
   };
 }

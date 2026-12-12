@@ -101,7 +101,10 @@ export function choosePlay(view: View): Card {
   }));
   const makes = (play: Play, kinds: readonly CombinationKind[]) =>
     play.tally.combinations.some((c) => kinds.includes(c.kind));
+  // A run or triple can win immediately even when another card makes 15 or 31.
+  const highest = Math.max(...plays.map((p) => p.tally.total));
   const preferences: ((play: Play) => boolean)[] = [
+    (p) => p.tally.total === highest,
     (p) => p.count === MAX_COUNT,
     (p) => p.count === FIFTEEN,
     (p) => makes(p, ['pair', 'pair-royal', 'double-pair-royal', 'run']),

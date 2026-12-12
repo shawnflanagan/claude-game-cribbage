@@ -1,3 +1,4 @@
+import { Court } from './Court';
 import type { Card } from '../../engine';
 import { cardKey, isCourt, pipLayout, rankLabel, suitGlyph } from '../cards';
 
@@ -84,7 +85,7 @@ type BackProps = {
 
 /**
  * The printed face: an index in two corners, and either the pips of a number
- * card or the framed letter of a court card. Drawn with text only, so it is
+ * card or a mirrored portrait for court cards. The art is
  * hidden from assistive technology in favour of the card's name.
  */
 function CardFace({ card }: { card: Card }) {
@@ -95,6 +96,7 @@ function CardFace({ card }: { card: Card }) {
       <CardIndex rank={rank} suit={suit} />
       {isCourt(card.rank) ? (
         <span className="card-court" aria-hidden="true">
+          <Court rank={card.rank} />
           <span className="card-court-letter">{rank}</span>
           <span className="card-court-suit">{suit}</span>
         </span>

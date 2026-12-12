@@ -110,3 +110,14 @@ describe('the Record', () => {
     expect(loadRecord(storage)).toEqual(EMPTY_RECORD);
   });
 });
+
+it('rejects impossible records', () => {
+  const storage = memoryStorage();
+  for (const you of [
+    { wins: -1, skunks: 0, doubleSkunks: 0 },
+    { wins: 1, skunks: 1, doubleSkunks: 1 },
+  ]) {
+    saveRecord(storage, { ...EMPTY_RECORD, you });
+    expect(loadRecord(storage)).toEqual(EMPTY_RECORD);
+  }
+});

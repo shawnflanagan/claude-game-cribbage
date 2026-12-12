@@ -3,3 +3,4 @@
 export { heuristicOpponent } from './heuristic';
 export type { Opponent } from './opponent';
 export { randomOpponent } from './random';
+export { chooseDiscard, choosePlay } from './heuristic';
