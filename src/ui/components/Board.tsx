@@ -27,6 +27,7 @@ type Props = {
   /** Each player’s score before their own latest tally, where the back Pegs sit. */
   previous: PerSeat<number>;
   human: Seat;
+  opponent?: string;
 };
 
 /**
@@ -45,7 +46,14 @@ export function Board(props: Props) {
 
 type FoldProps = Props & { geometry: BoardGeometry; name: 'wide' | 'narrow' };
 
-function Fold({ scores, previous, human, geometry, name }: FoldProps) {
+function Fold({
+  scores,
+  previous,
+  human,
+  geometry,
+  name,
+  opponent = 'Computer',
+}: FoldProps) {
   const { viewBox } = geometry;
   const tracks: readonly { track: Track; seat: Seat }[] = [
     { track: 0, seat: human },
@@ -59,7 +67,7 @@ function Fold({ scores, previous, human, geometry, name }: FoldProps) {
       viewBox={`${String(viewBox.x)} ${String(viewBox.y)} ${String(viewBox.width)} ${String(viewBox.height)}`}
     >
       {tracks.map(({ track, seat }) => {
-        const who = seat === human ? 'You' : 'Computer';
+        const who = seat === human ? 'You' : opponent;
         return (
           <g
             key={track}

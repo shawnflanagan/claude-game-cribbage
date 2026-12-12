@@ -48,6 +48,12 @@ export type Session = {
   readonly opponentRng: Rng;
 };
 
+/** Online players receive only this part, with the other hand redacted. */
+export type Timeline = Pick<
+  Session,
+  'human' | 'startingScores' | 'events' | 'revealed' | 'counted'
+>;
+
 export function startSession(
   seed: number,
   human: Seat = 0,
@@ -112,7 +118,7 @@ export function computerAct(
  * One step of the presentation cursor: the next Combination of a Show count
  * still being counted out, otherwise the next Event.
  */
-export function reveal(session: Session): Session {
+export function reveal<T extends Timeline>(session: T): T {
   if (session.counted < combinationsToCount(session)) {
     return { ...session, counted: session.counted + 1 };
   }
@@ -133,12 +139,12 @@ export function revealAll(session: Session): Session {
 }
 
 /** How many Combinations the latest visible Show count has to count out. */
-function combinationsToCount(session: Session): number {
+function combinationsToCount(session: Timeline): number {
   const last = lastVisible(session);
   return last?.type === 'show-counted' ? last.tally.combinations.length : 0;
 }
 
-export function caughtUp(session: Session): boolean {
+export function caughtUp(session: Timeline): boolean {
   return session.revealed >= session.events.length;
 }
 
@@ -163,7 +169,7 @@ function isBookkeeping(event: GameEvent): boolean {
  * can follow the Computer, at once for the human's own doings, or only when
  * they press Continue after reading a Show count.
  */
-export function nextPause(session: Session): Pause {
+export function nextPause(session: Timeline): Pause {
   if (session.counted < combinationsToCount(session)) {
     return { kind: 'after', ms: SHOW_STEP_MS };
   }
@@ -180,7 +186,7 @@ export function nextPause(session: Session): Pause {
 }
 
 /** The most recent revealed Event that a person would notice. */
-function lastVisible(session: Session): GameEvent | undefined {
+function lastVisible(session: Timeline): GameEvent | undefined {
   for (let i = session.revealed - 1; i >= 0; i--) {
     const event = session.events[i];
     if (event !== undefined && !isBookkeeping(event)) return event;
@@ -232,6 +238,8 @@ export type TableModel = {
   readonly previousScores: PerSeat<number>;
   /** Cards each Seat still holds at this point of the presentation. */
   readonly hands: PerSeat<readonly Card[]>;
+  /** Counts of backs when the other player's cards are kept on the server. */
+  readonly hidden?: { seat: Seat; handSize: number; discardSize: number };
   /** The four cards each Seat kept for the Show, known once the Starter is cut. */
   readonly kept: PerSeat<readonly Card[]>;
   /** What each Seat sent to the Crib; the Computer's are never shown face up. */
@@ -273,7 +281,7 @@ const EMPTY: TableModel = {
   result: null,
 };
 
-export function present(session: Session): TableModel {
+export function present(session: Timeline): TableModel {
   const model = session.events.slice(0, session.revealed).reduce(step, {
     ...EMPTY,
     scores: session.startingScores,
@@ -315,6 +323,11 @@ function withoutPeggingTally(tally: LastTally | null): LastTally | null {
   return tally?.source === 'pegging' ? null : tally;
 }
 
+function hiddenHand(hands: TableModel['hands']): Pick<TableModel, 'hidden'> {
+  const seat = hands[0].length === 0 ? 0 : hands[1].length === 0 ? 1 : null;
+  return seat === null ? {} : { hidden: { seat, handSize: 6, discardSize: 0 } };
+}
+
 function step(model: TableModel, event: GameEvent): TableModel {
   switch (event.type) {
     case 'cut-for-deal':
@@ -333,11 +346,15 @@ function step(model: TableModel, event: GameEvent): TableModel {
         round: event.round,
         dealer: event.dealer,
         hands: event.hands,
+        ...hiddenHand(event.hands),
       };
     case 'discarded':
       return {
         ...model,
         hands: without(model.hands, event.seat, event.cards),
+        ...(model.hidden?.seat === event.seat
+          ? { hidden: { seat: event.seat, handSize: 4, discardSize: 2 } }
+          : {}),
         discards: withSeat(model.discards, event.seat, event.cards),
       };
     case 'starter-cut':
@@ -356,6 +373,9 @@ function step(model: TableModel, event: GameEvent): TableModel {
       return {
         ...model,
         hands: without(model.hands, event.seat, [event.card]),
+        ...(model.hidden?.seat === event.seat
+          ? { hidden: { ...model.hidden, handSize: model.hidden.handSize - 1 } }
+          : {}),
         sequence: [...model.sequence, { seat: event.seat, card: event.card }],
         count: event.count,
         // A Pegging Tally belongs to the card before this one.
@@ -376,6 +396,10 @@ function step(model: TableModel, event: GameEvent): TableModel {
       return {
         ...model,
         shows: [...model.shows, event],
+        kept:
+          event.source === 'hand'
+            ? withSeat(model.kept, event.seat, event.cards)
+            : model.kept,
         crib: event.source === 'crib' ? event.cards : model.crib,
         lastTally: {
           seat: event.seat,

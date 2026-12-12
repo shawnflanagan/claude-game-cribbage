@@ -1,6 +1,7 @@
+import type { Online } from '../useOnline';
 import type { Summary } from '../summary';
 import { useState } from 'react';
-import { ArrowRight, Lightbulb } from 'lucide-react';
+import { Lightbulb } from 'lucide-react';
 import type { Hint } from '../hint';
 import {
   otherSeat,
@@ -20,6 +21,7 @@ import { GameOver } from './GameOver';
 import { DiscardHand, HiddenHand, PeggingHand, ShownHand } from './Hand';
 
 type Props = {
+  online?: Online['game'];
   onHint?: () => Hint;
   model: TableModel;
   human: Seat;
@@ -37,6 +39,7 @@ type Props = {
 
 export function Table({
   onHint,
+  online = null,
   model,
   human,
   legal,
@@ -50,7 +53,11 @@ export function Table({
   onResetRecord,
 }: Props) {
   const computer = otherSeat(human);
-  const who = (seat: Seat) => seatName(seat, human);
+  const opponent = online ? 'Opponent' : 'Computer';
+  const who = (seat: Seat) =>
+    seat === computer ? opponent : seatName(seat, human);
+  const otherDiscards =
+    model.hidden?.discardSize ?? model.discards[computer].length;
   const showing = model.stage === 'show';
   const latestShow = model.shows.at(-1);
   const [review, setReview] = useState<{
@@ -63,7 +70,10 @@ export function Table({
   const active = latestShow?.seat;
   const isCrib = latestShow?.source === 'crib';
   const done = pause.kind === 'continue';
-  const status = statusLine(model, human, humanToAct, who);
+  const status = statusLine(model, human, humanToAct, who).replaceAll(
+    'Computer',
+    opponent,
+  );
   const sorted = (cards: readonly Card[]) =>
     [...cards].sort((a, b) => a.rank - b.rank);
   const [advice, setAdvice] = useState<{ hand: string; hint: Hint } | null>(
@@ -85,7 +95,12 @@ export function Table({
       Hint
     </button>
   );
-  const cribName = model.dealer === human ? 'your crib' : 'the computer’s crib';
+  const cribName =
+    model.dealer === human
+      ? 'your crib'
+      : online
+        ? 'their crib'
+        : 'the computer’s crib';
   const peg = model.stage === 'pegging';
   const cutting = model.stage === 'cutting';
   const tally = model.lastTally;
@@ -96,6 +111,7 @@ export function Table({
       </div>
       {model.stage === 'over' && model.result ? (
         <GameOver
+          online={online}
           result={model.result}
           human={human}
           record={record}
@@ -105,7 +121,9 @@ export function Table({
         />
       ) : cutting ? (
         <div className="cut">
-          <div className="eyebrow">Cut for deal</div>
+          <div className="eyebrow">
+            {online ? 'Match found · ' : ''}Cut for deal
+          </div>
           <div className="cards">
             {model.cuts ? (
               <>
@@ -115,7 +133,7 @@ export function Table({
                 </div>
                 <div>
                   <CardView card={model.cuts[computer]} />
-                  Computer
+                  {opponent}
                 </div>
               </>
             ) : (
@@ -129,7 +147,7 @@ export function Table({
                 ? 'You deal first'
                 : model.dealer === null
                   ? 'Tie · Cut again'
-                  : 'Computer deals first'}
+                  : opponent + ' deals first'}
           </h2>
         </div>
       ) : showing ? (
@@ -139,7 +157,7 @@ export function Table({
           </div>
           <h2>
             {latestShow
-              ? (active === human ? 'Your' : 'Computer’s') +
+              ? (active === human ? 'Your' : opponent + '’s') +
                 (isCrib ? ' crib' : ' hand')
               : 'Counting hands'}
             {latestShow && (
@@ -165,7 +183,7 @@ export function Table({
               <span>Starter</span>
             </div>
             <section
-              aria-label="Computer"
+              aria-label={opponent}
               className={active === computer && !isCrib ? '' : 'sr'}
             >
               {model.shows.some(
@@ -173,7 +191,9 @@ export function Table({
               ) ? (
                 <ShownHand cards={sorted(model.kept[computer])} lit={lit} />
               ) : (
-                <HiddenHand size={model.kept[computer].length} />
+                <HiddenHand
+                  size={model.hidden ? 4 : model.kept[computer].length}
+                />
               )}
             </section>
             <section
@@ -219,7 +239,7 @@ export function Table({
           )}
           {done ? (
             <button className="action" onClick={onContinue}>
-              Continue <ArrowRight />
+              Continue
             </button>
           ) : (
             <span className="waiting">Counting…</span>
@@ -227,10 +247,12 @@ export function Table({
         </div>
       ) : (
         <>
-          <section className="seat seat-computer" aria-label="Computer">
-            <HiddenHand size={model.hands[computer].length} />
+          <section className="seat seat-computer" aria-label={opponent}>
+            <HiddenHand
+              size={model.hidden?.handSize ?? model.hands[computer].length}
+            />
             <span className="opponent">
-              {model.saidGo === computer ? 'Computer says “Go”' : 'Computer'}
+              {model.saidGo === computer ? opponent + ' says “Go”' : opponent}
             </span>
           </section>
           <section className="middle">
@@ -246,7 +268,7 @@ export function Table({
             </div>
             <div className="focus">
               {peg ? (
-                <PlayRows model={model} human={human} />
+                <PlayRows model={model} human={human} opponent={opponent} />
               ) : (
                 <>
                   <div className="eyebrow">
@@ -257,6 +279,8 @@ export function Table({
                       <>
                         Choose <em>2 cards</em> for {cribName}
                       </>
+                    ) : online && !otherDiscards ? (
+                      'Waiting for opponent…'
                     ) : (
                       'Cutting the starter…'
                     )}
@@ -274,7 +298,7 @@ export function Table({
                 {model.discards[human].map((c) => (
                   <CardBack key={cardKey(c)} of={c} />
                 ))}
-                {model.discards[computer].map((_, i) => (
+                {Array.from({ length: otherDiscards }, (_, i) => (
                   <CardBack key={i} slot={'crib-' + String(i)} />
                 ))}
               </div>
@@ -295,11 +319,11 @@ export function Table({
                         ? 'You say “Go”'
                         : humanToAct
                           ? model.saidGo === computer
-                            ? 'Computer says “Go” · Play again'
+                            ? opponent + ' says “Go” · Play again'
                             : 'Your turn · Play a card'
                           : hand.length === 0
                             ? 'Your cards are played'
-                            : 'Computer’s turn'}
+                            : opponent + '’s turn'}
                 </div>
                 <PeggingHand
                   cards={sorted(hand)}
@@ -342,7 +366,10 @@ function statusLine(
         ? 'Cutting for the deal.'
         : describeCut(model.cuts, model.dealer, human);
     case 'discarding':
-      if (model.discards.every((d) => d.length > 0))
+      if (
+        model.discards.every((d) => d.length > 0) ||
+        (model.hidden?.discardSize && model.discards[human].length)
+      )
         return 'Cutting the Starter.';
       if (model.discards[human].length > 0)
         return 'Waiting for the Computer to discard.';
@@ -367,7 +394,15 @@ function statusLine(
  * Group by player for assistive technology. Visually, the two groups
  * share a single timeline, with prior sequences stacked beside it.
  */
-function PlayRows({ model, human }: { model: TableModel; human: Seat }) {
+function PlayRows({
+  model,
+  human,
+  opponent,
+}: {
+  model: TableModel;
+  human: Seat;
+  opponent: string;
+}) {
   const computer = otherSeat(human);
   const columns = Math.max(model.sequence.length, 1);
   return (
@@ -381,29 +416,35 @@ function PlayRows({ model, human }: { model: TableModel; human: Seat }) {
         gridTemplateColumns: `var(--pile-width) repeat(${String(columns)}, minmax(0,var(--card-w)))`,
       }}
     >
-      <PlayRow seat={computer} human={human} model={model} />
+      <PlayRow
+        opponent={opponent}
+        seat={computer}
+        human={human}
+        model={model}
+      />
       <div className="count" style={{ gridRow: 1, gridColumn: '1 / -1' }}>
         Count <strong>{model.count}</strong>
       </div>
-      <PlayRow seat={human} human={human} model={model} />
+      <PlayRow opponent={opponent} seat={human} human={human} model={model} />
     </div>
   );
 }
 
 type PlayRowProps = {
+  opponent: string;
   seat: Seat;
   human: Seat;
   model: TableModel;
 };
 
-function PlayRow({ seat, human, model }: PlayRowProps) {
+function PlayRow({ seat, human, model, opponent }: PlayRowProps) {
   const mine = seat === human;
   const pile = model.playedPile[seat];
   return (
     <div
       className={`play-row play-row-${mine ? 'human' : 'computer'}`}
       role="group"
-      aria-label={mine ? 'Your played cards' : "Computer's played cards"}
+      aria-label={mine ? 'Your played cards' : opponent + "'s played cards"}
     >
       <span
         className="played-pile"

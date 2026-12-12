@@ -98,8 +98,9 @@ export function useGame(
   }, [storage, session]);
 
   useEffect(() => {
-    if (computerToAct(session)) dispatch({ type: 'computer', opponent });
-  }, [session, opponent]);
+    if (!paused && computerToAct(session))
+      dispatch({ type: 'computer', opponent });
+  }, [session, opponent, paused]);
 
   // Re-armed on every cursor step, including one inside a Show count.
   const delay = pause.kind === 'after' && !paused ? pause.ms * pace : null;

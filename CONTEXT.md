@@ -1,6 +1,6 @@
 # Cribbage
 
-A browser game of two-player, six-card cribbage: a human against a computer opponent. This glossary fixes one word per concept so code, tests, and conversation all speak the same language.
+A browser game of two-player, six-card cribbage. Play another person online or face the computer. This glossary fixes one word per concept so code, tests, and conversation all speak the same language.
 
 ## Language
 

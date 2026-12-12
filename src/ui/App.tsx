@@ -1,3 +1,6 @@
+import { onlineSite, pagesOrigin } from '../shared/online';
+import { Lobby } from './components/Lobby';
+import { useOnline } from './useOnline';
 import { summarize } from './summary';
 import { suggest } from './hint';
 import { useEffect, useState, useRef } from 'react';
@@ -7,6 +10,7 @@ import { Guide } from './components/Guide';
 import { unlock, playSound } from './sound';
 import { readItem, writeItem, isObject } from './storage';
 import {
+  UsersRound,
   BookOpen,
   History,
   Volume2,
@@ -50,36 +54,91 @@ export function App({
   confirmResetRecord = () => window.confirm('Reset the record to nothing?'),
   storage = browserStorage(),
 }: Props) {
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(() =>
+    location.hash === '#online' ? 'Play online' : null,
+  );
   const dialog = useRef<HTMLDialogElement>(null);
   const [prefs, setPrefs] = useState(() => readPrefs(storage));
   useEffect(() => {
     if (storage) writeItem(storage, 'cribbage.preferences', prefs);
   }, [storage, prefs]);
+  const online = useOnline(storage, pace * prefs.speed, panel !== null);
+  const remote = online.game;
+  const [minimized, setMinimized] = useState(false);
+  const searching =
+    online.room?.phase === 'waiting' &&
+    online.room.ticket.start.type === 'find';
+  const inBackground = minimized && searching;
+  const connected = !!remote;
+  useEffect(() => {
+    if (connected) {
+      setMinimized(false);
+      setPanel(null);
+    }
+  }, [connected]);
+  const required =
+    online.room !== null &&
+    !inBackground &&
+    (!remote ||
+      (online.problem &&
+        !remote.session.events.some((e) => e.type === 'game-won')));
+  const lobby = required || online.incoming !== null || panel === 'Play online';
+  const visible = lobby ? 'Play online' : panel;
+  const dismiss = () => {
+    if (online.incoming !== null || panel === 'Play online')
+      online.dismissInvite();
+    setPanel(null);
+  };
+  const openOnline = () => {
+    if (
+      (import.meta.env.BASE_URL !== '/' && location.origin !== pagesOrigin) ||
+      location.protocol === 'file:'
+    ) {
+      window.location.assign(onlineSite + '/#online');
+      return;
+    }
+    if (searching) {
+      setMinimized(false);
+      setPanel(null);
+      return;
+    }
+    setPanel('Play online');
+  };
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
-    if (panel) {
+    if (visible) {
       if (!el.open) el.showModal();
     } else if (el.open) el.close();
-  }, [panel]);
+  }, [visible]);
   const [firstSeed] = useState(() => seed ?? freshSeed());
-  const game = useGame(
+  const solo = useGame(
     firstSeed,
     prefs.casual ? randomOpponent : heuristicOpponent,
     pace * prefs.speed,
     storage,
     startingScores === undefined ? {} : { scores: startingScores },
-    panel !== null,
+    visible !== null || remote !== null,
   );
+  const game = remote ?? solo;
   const { session } = game;
+  const opponent = remote ? 'Opponent' : 'Computer';
+  const toolLabel = remote
+    ? 'Table options'
+    : searching
+      ? 'Match search'
+      : 'Play online';
   const human = session.human;
   const model = present(session);
   const deal = () => {
     setPanel(null);
-    game.newGame(freshSeed());
+    solo.newGame(freshSeed());
   };
   const startNew = () => {
+    if (remote) {
+      online.leave();
+      return;
+    }
     if (model.stage === 'over') deal();
     else if (confirmNewGame === undefined) setPanel('New game');
     else if (confirmNewGame()) deal();
@@ -104,8 +163,10 @@ export function App({
   const [record, setRecord] = useState(() =>
     storage === null ? EMPTY_RECORD : loadRecord(storage),
   );
-  const { result } = model;
-  const key = session.gameId ?? gameKey(session.seed, session.actions.length);
+  const result = remote ? null : model.result;
+  const key =
+    solo.session.gameId ??
+    gameKey(solo.session.seed, solo.session.actions.length);
   useEffect(() => {
     if (result === null) return;
     const next = recordGame(record, result, human, key);
@@ -123,7 +184,7 @@ export function App({
   const player = (seat: 0 | 1) => (
     <div className={seat === human ? 'player blue' : 'player coral'}>
       <i />
-      {seat === human ? 'You' : 'Computer'}{' '}
+      {seat === human ? 'You' : opponent}{' '}
       <strong key={model.scores[seat]}>{model.scores[seat]}</strong>
       {model.dealer === seat && <span className="dealer">Dealer</span>}
     </div>
@@ -180,7 +241,7 @@ export function App({
             </button>
             <span className="divider" />
             <button
-              className="tool"
+              className="tool sound-tool"
               aria-label={prefs.sound ? 'Mute sound' : 'Enable sound'}
               title={prefs.sound ? 'Mute sound' : 'Enable sound'}
               onClick={toggleSound}
@@ -197,29 +258,59 @@ export function App({
             >
               <Settings />
             </button>
-            <button className="new" aria-label="New game" onClick={startNew}>
-              <Plus />
-              <span>New game</span>
+            <button
+              className="online-tool"
+              aria-label={toolLabel}
+              title={toolLabel}
+              onClick={openOnline}
+            >
+              <UsersRound />
+              <span>
+                {remote ? 'Table' : searching ? 'In queue' : 'Online'}
+              </span>
             </button>
+            {!remote && (
+              <button className="new" aria-label="New game" onClick={startNew}>
+                <Plus />
+                <span>New game</span>
+              </button>
+            )}
           </nav>
         </div>
       </header>
       <div className="wrap arena">
         <div className="scores" aria-label="Scores">
           {player(human)}
-          <div className="round">
-            Round {model.round || 1} <i />
-            <span>First to 121</span>
-          </div>
+          {remote && !remote.ended && (online.room?.failures || remote.away) ? (
+            <button
+              className="connection"
+              title="Table options"
+              onClick={openOnline}
+            >
+              <span role="status">
+                {online.room?.failures ? 'Reconnecting…' : 'Opponent away'}
+              </span>
+            </button>
+          ) : (
+            <div className="round">
+              Round {model.round || 1} <i />
+              <span>First to 121</span>
+            </div>
+          )}
           {player(otherSeat(human))}
         </div>
         <Board
+          opponent={opponent}
           scores={model.scores}
           previous={model.previousScores}
           human={human}
         />
         <Table
-          onHint={() => suggest(viewFor(session.engine, human))}
+          key={remote ? 'online' : 'computer'}
+          online={remote}
+          {...(remote
+            ? {}
+            : { onHint: () => suggest(viewFor(solo.session.engine, human)) })}
           model={model}
           human={human}
           legal={game.legal}
@@ -230,7 +321,9 @@ export function App({
           onNewGame={startNew}
           record={result ? recordGame(record, result, human, key) : record}
           summary={
-            result ? summarize(session.events, session.startingScores) : null
+            model.result
+              ? summarize(session.events, session.startingScores)
+              : null
           }
           onResetRecord={resetRecord}
         />
@@ -238,28 +331,58 @@ export function App({
       <dialog
         ref={dialog}
         aria-labelledby="panel-title"
-        onCancel={() => {
-          setPanel(null);
+        onCancel={(e) => {
+          e.preventDefault();
+          if (!required || online.incoming !== null) dismiss();
         }}
         onClick={(e) => {
-          if (e.target === e.currentTarget) setPanel(null);
+          if (
+            e.target === e.currentTarget &&
+            (!required || online.incoming !== null)
+          )
+            dismiss();
         }}
       >
         <div className="sheet">
           <header>
-            <h2 id="panel-title">{panel}</h2>
-            <button
-              aria-label="Close"
-              className="tool"
-              onClick={() => {
-                setPanel(null);
-              }}
-            >
-              <X />
-            </button>
+            <h2 id="panel-title">
+              {lobby
+                ? online.incoming !== null
+                  ? 'Private invitation'
+                  : remote
+                    ? 'Online table'
+                    : online.room?.ticket.start.type === 'host'
+                      ? 'Invite a friend'
+                      : 'Play online'
+                : panel}
+            </h2>
+            {(!required || online.incoming !== null) && (
+              <button aria-label="Close" className="tool" onClick={dismiss}>
+                <X />
+              </button>
+            )}
           </header>
-          {panel === 'How to play' && <Guide />}
-          {panel === 'New game' && (
+          {lobby && (
+            <Lobby
+              online={online}
+              close={dismiss}
+              minimize={() => {
+                setPanel(null);
+                setMinimized(true);
+              }}
+              begin={(start) => {
+                setPanel(null);
+                setMinimized(false);
+                online.begin(start);
+              }}
+              leave={() => {
+                setPanel(null);
+                online.leave();
+              }}
+            />
+          )}
+          {visible === 'How to play' && <Guide />}
+          {visible === 'New game' && (
             <>
               <p>
                 This will replace your current game. Your win and loss record
@@ -278,30 +401,38 @@ export function App({
                   Deal new game
                 </button>
               </div>
+              <button className="switch" onClick={openOnline}>
+                <UsersRound /> Play online{' '}
+                <span>Find a match or invite a friend</span>
+              </button>
             </>
           )}
-          {panel === 'Settings' && (
+          {visible === 'Settings' && (
             <>
-              <h3>Computer opponent</h3>
-              <div className="options">
-                {['Casual', 'Standard'].map((label, i) => (
-                  <button
-                    key={label}
-                    aria-pressed={prefs.casual === (i === 0)}
-                    onClick={() => {
-                      setPrefs({ ...prefs, casual: i === 0 });
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <p>
-                {prefs.casual
-                  ? 'Plays random legal moves for a relaxed game.'
-                  : 'Weighs discards and looks for scoring plays.'}{' '}
-                Changes apply from the next computer decision.
-              </p>
+              {!remote && (
+                <>
+                  <h3>Computer opponent</h3>
+                  <div className="options">
+                    {['Casual', 'Standard'].map((label, i) => (
+                      <button
+                        key={label}
+                        aria-pressed={prefs.casual === (i === 0)}
+                        onClick={() => {
+                          setPrefs({ ...prefs, casual: i === 0 });
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <p>
+                    {prefs.casual
+                      ? 'Plays random legal moves for a relaxed game.'
+                      : 'Weighs discards and looks for scoring plays.'}{' '}
+                    Changes apply from the next computer decision.
+                  </p>
+                </>
+              )}
               <h3>Game speed</h3>
               <div className="options">
                 {(
@@ -341,19 +472,23 @@ export function App({
               </button>
             </>
           )}
-          <div hidden={panel !== 'Game log'}>
-            <div className="stats">
-              <span>
-                Wins <b>{record.you.wins}</b>
-              </span>
-              <span>
-                Losses <b>{record.computer.wins}</b>
-              </span>
-              <span>
-                Skunks won <b>{record.you.skunks + record.you.doubleSkunks}</b>
-              </span>
-            </div>
+          <div hidden={visible !== 'Game log'}>
+            {!remote && (
+              <div className="stats">
+                <span>
+                  Wins <b>{record.you.wins}</b>
+                </span>
+                <span>
+                  Losses <b>{record.computer.wins}</b>
+                </span>
+                <span>
+                  Skunks won{' '}
+                  <b>{record.you.skunks + record.you.doubleSkunks}</b>
+                </span>
+              </div>
+            )}
             <Log
+              opponent={opponent}
               events={session.events.slice(0, session.revealed)}
               human={human}
             />
@@ -363,7 +498,8 @@ export function App({
     </div>
   );
 }
-type Panel = 'How to play' | 'New game' | 'Settings' | 'Game log';
+type Panel =
+  'Play online' | 'How to play' | 'New game' | 'Settings' | 'Game log';
 function readPrefs(storage: Storage | null) {
   const value = storage && readItem(storage, 'cribbage.preferences');
   const p = isObject(value) ? value : {};

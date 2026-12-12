@@ -2,7 +2,7 @@ export function Guide() {
   return (
     <div className="guide">
       <p>
-        Move your blue peg to <b>121</b> before the computer gets there. Your
+        Move your blue peg to <b>121</b> before your opponent gets there. Your
         second peg marks your previous score. The low cut deals first, then the
         deal alternates.
       </p>
@@ -49,6 +49,13 @@ export function Guide() {
         Aces are low. Count each distinct longest run. For example, 3, 4, 4, 5
         makes two runs of three and a pair. A flush needs all four kept cards to
         match. In the crib the starter must match too.
+      </p>
+      <h3>Playing online</h3>
+      <p>
+        Choose Play online to find an anonymous opponent or invite a friend.
+        Each player sees only their own hand. You can count the show at your own
+        pace. Both players must finish their discards before the next starter
+        appears.
       </p>
       <h3>Winning the game</h3>
       <p>

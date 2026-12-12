@@ -2,12 +2,12 @@ import { useEffect, useRef } from 'react';
 import type { GameEvent, Seat } from '../../engine';
 import { describeEvent } from '../log';
 
-type Props = { events: readonly GameEvent[]; human: Seat };
+type Props = { events: readonly GameEvent[]; human: Seat; opponent?: string };
 
-export function Log({ events, human }: Props) {
+export function Log({ events, human, opponent = 'Computer' }: Props) {
   const lines = events.flatMap((e) => {
     const line = describeEvent(e, human);
-    return line === null ? [] : [line];
+    return line === null ? [] : [line.replaceAll('Computer', opponent)];
   });
   const box = useRef<HTMLElement>(null);
   useEffect(() => {
